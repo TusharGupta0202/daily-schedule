@@ -1,170 +1,179 @@
 "use client"
 
-import type React from "react"
-
-import { useState, useRef, useCallback } from "react"
-import { Card } from "@/components/ui/card"
-import type { Task } from "../types/task"
+import { useMemo } from "react"
+import type { ScheduleTask } from "../types/task"
+import {
+  DAY_END,
+  GRID_INTERVAL,
+  SLOT_HEIGHT,
+  formatTime,
+  minutesToPixels,
+} from "../utils/time"
 import { TaskItem } from "./task-item"
-import { getTimeSlots, minutesToPixels, pixelsToMinutes, snapToGrid } from "../utils/time"
 
 interface TimeGridProps {
-  tasks: Task[]
-  onCreateTask: (startTime: number, duration: number) => void
-  onEditTask: (task: Task) => void
-  onDeleteTask: (id: string) => void
-  onToggleComplete: (id: string) => void
-  onUpdateTask: (id: string, updates: Partial<Task>) => void
+  tasks: ScheduleTask[]
+  onComplete: (taskId: string) => void
+  onDelayed: (taskId: string) => void
+  onMissed: (taskId: string) => void
+  onEdit: (task: ScheduleTask) => void
+  onDelete: (taskId: string) => void
+  onCreateAt: (startTime: number) => void
 }
 
 export function TimeGrid({
   tasks,
-  onCreateTask,
-  onEditTask,
-  onDeleteTask,
-  onToggleComplete,
-  onUpdateTask,
+  onComplete,
+  onDelayed,
+  onMissed,
+  onEdit,
+  onDelete,
+  onCreateAt,
 }: TimeGridProps) {
-  const [isDragging, setIsDragging] = useState(false)
-  const [dragStart, setDragStart] = useState<{ x: number; y: number; time: number } | null>(null)
-  const [dragEnd, setDragEnd] = useState<{ x: number; y: number; time: number } | null>(null)
-  const [draggedTask, setDraggedTask] = useState<Task | null>(null)
-  const gridRef = useRef<HTMLDivElement>(null)
+  const timeSlots = useMemo(() => {
+    const slots: number[] = []
 
-  const timeSlots = getTimeSlots()
+    for (
+      let minutes = 0;
+      minutes <= DAY_END;
+      minutes += GRID_INTERVAL
+    ) {
+      slots.push(minutes)
+    }
 
-  const getTimeFromPosition = useCallback((y: number): number => {
-    if (!gridRef.current) return 0
-    const rect = gridRef.current.getBoundingClientRect()
-    const relativeY = y - rect.top
-    const minutes = pixelsToMinutes(relativeY)
-    return snapToGrid(Math.max(0, Math.min(minutes, 19 * 60)), 30)
+    return slots
   }, [])
 
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("time-slot")) {
-      const time = getTimeFromPosition(e.clientY)
-      setDragStart({ x: e.clientX, y: e.clientY, time })
-      setIsDragging(true)
-    }
-  }
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (isDragging && dragStart) {
-      const time = getTimeFromPosition(e.clientY)
-      setDragEnd({ x: e.clientX, y: e.clientY, time })
-    }
-  }
-
-  const handleMouseUp = () => {
-    if (isDragging && dragStart && dragEnd) {
-      const startTime = Math.min(dragStart.time, dragEnd.time)
-      const endTime = Math.max(dragStart.time, dragEnd.time)
-      const duration = Math.max(30, endTime - startTime)
-
-      onCreateTask(startTime, duration)
+  const handleTimelineClick = (
+    event: React.MouseEvent<HTMLDivElement>,
+  ) => {
+    if (event.target !== event.currentTarget) {
+      return
     }
 
-    setIsDragging(false)
-    setDragStart(null)
-    setDragEnd(null)
-  }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const offsetY = event.clientY - rect.top
 
-  const handleTaskDragStart = (e: React.DragEvent, task: Task) => {
-    setDraggedTask(task)
-    e.dataTransfer.effectAllowed = "move"
-  }
+    const minutes = Math.round(offsetY / SLOT_HEIGHT)
 
-  const handleTaskDragOver = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.dataTransfer.dropEffect = "move"
-  }
-
-  const handleTaskDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    if (draggedTask) {
-      const newStartTime = getTimeFromPosition(e.clientY)
-      onUpdateTask(draggedTask.id, { startTime: newStartTime })
-      setDraggedTask(null)
-    }
-  }
-
-  const renderDragPreview = () => {
-    if (!isDragging || !dragStart || !dragEnd) return null
-
-    const startTime = Math.min(dragStart.time, dragEnd.time)
-    const endTime = Math.max(dragStart.time, dragEnd.time)
-    const duration = Math.max(30, endTime - startTime)
-    const top = minutesToPixels(startTime)
-    const height = minutesToPixels(duration)
-
-    return (
-      <div
-        className="absolute left-1 right-1 bg-blue-200 border-2 border-blue-400 border-dashed rounded opacity-50 pointer-events-none"
-        style={{
-          top: `${top}px`,
-          height: `${height}px`,
-        }}
-      />
+    const safeMinutes = Math.max(
+      0,
+      Math.min(minutes, DAY_END - 1),
     )
+
+    onCreateAt(safeMinutes)
   }
 
   return (
-    <Card className="relative overflow-hidden">
-      <div className="flex">
-        {/* Time labels */}
-        <div className="w-20 flex-shrink-0 border-r">
-          {timeSlots.map((slot, index) => (
-            <div
-              key={`${slot.hour}-${slot.minute}`}
-              className="h-[60px] flex items-start justify-end pr-2 pt-1 text-xs text-muted-foreground border-b border-gray-100"
-            >
-              {slot.minute === 0 && <span className="font-medium">{slot.label}</span>}
-            </div>
-          ))}
-        </div>
+    <section className="border shadow-sm rounded-xl border-border bg-card">
+      <div className="px-5 py-4 border-b border-border">
+        <h2 className="text-lg font-semibold text-card-foreground">
+          Today
+        </h2>
 
-        {/* Task area */}
+        <p className="mt-1 text-sm text-muted-foreground">
+          Your permanent daily routine
+        </p>
+      </div>
+
+      <div className="overflow-x-auto">
         <div
-          ref={gridRef}
-          className="flex-1 relative cursor-crosshair"
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onDragOver={handleTaskDragOver}
-          onDrop={handleTaskDrop}
+          className="relative min-w-[760px]"
+          style={{
+            height: `${minutesToPixels(DAY_END)}px`,
+          }}
+          onClick={handleTimelineClick}
         >
-          {/* Grid lines */}
-          {timeSlots.map((slot, index) => (
-            <div
-              key={`grid-${slot.hour}-${slot.minute}`}
-              className={`time-slot h-[60px] border-b ${
-                slot.minute === 0 ? "border-gray-200" : "border-gray-100"
-              } hover:bg-gray-50`}
-            />
-          ))}
+          {/* Time labels */}
+          <div className="absolute inset-y-0 left-0 w-24 border-r border-border bg-background">
+            {timeSlots.map((minutes) => {
+              if (minutes === DAY_END) {
+                return null
+              }
 
-          {/* Tasks */}
-          {tasks.map((task) => (
-            <TaskItem
-              key={task.id}
-              task={task}
-              onEdit={onEditTask}
-              onDelete={onDeleteTask}
-              onToggleComplete={onToggleComplete}
-              onDragStart={handleTaskDragStart}
+              return (
+                <div
+                  key={minutes}
+                  className="absolute left-0 right-0 flex items-start justify-end pr-3"
+                  style={{
+                    top: `${minutesToPixels(minutes)}px`,
+                    height: `${minutesToPixels(GRID_INTERVAL)}px`,
+                  }}
+                >
+                  <span className="text-xs font-medium -translate-y-1/2 text-muted-foreground">
+                    {formatTime(minutes)}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Timeline */}
+          <div
+            className="absolute inset-y-0 right-0 left-24 cursor-crosshair bg-background"
+            onClick={handleTimelineClick}
+          >
+            {/* Grid lines */}
+            {timeSlots.map((minutes) => {
+              const isHour = minutes % 60 === 0
+
+              if (minutes === DAY_END) {
+                return null
+              }
+
+              return (
+                <div
+                  key={minutes}
+                  className={[
+                    "absolute left-0 right-0 border-t",
+                    isHour
+                      ? "border-border"
+                      : "border-border/50",
+                  ].join(" ")}
+                  style={{
+                    top: `${minutesToPixels(minutes)}px`,
+                  }}
+                />
+              )
+            })}
+
+            <div
+              className="absolute inset-x-0 border-t border-border"
               style={{
-                top: `${minutesToPixels(task.startTime)}px`,
-                zIndex: draggedTask?.id === task.id ? 10 : 1,
+                top: `${minutesToPixels(DAY_END)}px`,
               }}
             />
-          ))}
 
-          {/* Drag preview */}
-          {renderDragPreview()}
+            {/* Tasks */}
+            {tasks.map((task) => {
+              const taskHeight = Math.max(
+                minutesToPixels(task.duration),
+                1,
+              )
+
+              return (
+                <div
+                  key={task.id}
+                  className="absolute left-3 right-3"
+                  style={{
+                    top: `${minutesToPixels(task.startTime)}px`,
+                    height: `${taskHeight}px`,
+                  }}
+                >
+                  <TaskItem
+                    task={task}
+                    onComplete={onComplete}
+                    onDelayed={onDelayed}
+                    onMissed={onMissed}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                  />
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
-    </Card>
+    </section>
   )
 }

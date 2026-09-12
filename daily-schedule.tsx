@@ -1,121 +1,172 @@
 "use client"
 
 import { useState } from "react"
-import { Card, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Plus, Calendar } from "lucide-react"
+import type { ScheduleTask, Task } from "./types/task"
 import { useTasks } from "./hooks/use-tasks"
+import { YesterdayReport } from "./components/yesterday-report"
 import { TimeGrid } from "./components/time-grid"
 import { TaskModal } from "./components/task-modal"
-import { ProgressTracker } from "./components/progress-tracker"
-import type { Task } from "./types/task"
+import { getYesterdayKey } from "./utils/date"
+
+interface ModalState {
+  isOpen: boolean
+  task?: Task
+  initialStartTime: number
+  initialDuration: number
+}
+
+type TaskFormData = Omit<
+  Task,
+  "id" | "createdAt" | "updatedAt" | "active" | "deletedAt"
+>
 
 export default function DailySchedule() {
-  const { tasks, addTask, updateTask, deleteTask, toggleTaskCompletion } = useTasks()
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [modalInitialTime, setModalInitialTime] = useState(0)
-  const [modalInitialDuration, setModalInitialDuration] = useState(30)
+  const {
+    scheduleTasks,
+    isLoaded,
+    addTask,
+    updateTask,
+    deleteTask,
+    toggleTaskCompletion,
+    toggleTaskDelayed,
+    toggleTaskMissed,
+    getScheduleForDate,
+  } = useTasks()
 
-  const handleCreateTask = (startTime: number, duration: number) => {
-    setModalInitialTime(startTime)
-    setModalInitialDuration(duration)
-    setEditingTask(null)
-    setIsModalOpen(true)
+  const yesterdayTasks = getScheduleForDate(getYesterdayKey())
+
+  const [modalState, setModalState] =
+    useState<ModalState>({
+      isOpen: false,
+      initialStartTime: 0,
+      initialDuration: 15,
+    })
+
+  const openCreateModal = (startTime = 0) => {
+    setModalState({
+      isOpen: true,
+      initialStartTime: Math.max(
+        0,
+        Math.min(startTime, 1439),
+      ),
+      initialDuration: 15,
+    })
   }
 
-  const handleEditTask = (task: Task) => {
-    setEditingTask(task)
-    setIsModalOpen(true)
+  const openEditModal = (task: ScheduleTask) => {
+    setModalState({
+      isOpen: true,
+      task,
+      initialStartTime: task.startTime,
+      initialDuration: task.duration,
+    })
   }
 
-  const handleSaveTask = (taskData: Omit<Task, "id" | "createdAt">) => {
-    if (editingTask) {
-      updateTask(editingTask.id, taskData)
-    } else {
-      addTask(taskData)
+  const closeModal = () => {
+    setModalState((current) => ({
+      ...current,
+      isOpen: false,
+      task: undefined,
+    }))
+  }
+
+  const handleSaveTask = (
+    taskData: TaskFormData,
+  ) => {
+    if (modalState.task) {
+      return updateTask(
+        modalState.task.id,
+        taskData,
+      )
     }
+
+    return addTask(taskData)
   }
 
-  const handleNewTaskClick = () => {
-    const now = new Date()
-    const currentHour = now.getHours()
-    const currentMinute = now.getMinutes()
+  const handleDeleteTask = (taskId: string) => {
+    const task = scheduleTasks.find(
+      (item) => item.id === taskId,
+    )
 
-    // Calculate minutes from 5:00 AM
-    let startTime = 0
-    if (currentHour >= 5) {
-      startTime = (currentHour - 5) * 60 + Math.round(currentMinute / 30) * 30
-    } else {
-      // Next day after midnight
-      startTime = (currentHour + 19) * 60 + Math.round(currentMinute / 30) * 30
-    }
+    if (!task) return
 
-    handleCreateTask(startTime, 60)
+    const confirmed = window.confirm(
+      `Delete "${task.title}" from your permanent daily routine?`,
+    )
+
+    if (!confirmed) return
+
+    deleteTask(taskId)
   }
 
-  const today = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  })
+  if (!isLoaded) {
+    return (
+      <main className="min-h-screen bg-background">
+        <div className="max-w-6xl px-4 py-8 mx-auto sm:px-6 lg:px-8">
+          <div className="p-8 text-center border shadow-sm rounded-xl border-border bg-card">
+            <p className="text-sm text-muted-foreground">
+              Loading your daily routine...
+            </p>
+          </div>
+        </div>
+      </main>
+    )
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
-      <div className="max-w-4xl mx-auto space-y-6">
-        {/* Header */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Calendar className="h-6 w-6 text-blue-600" />
-                <div>
-                  <CardTitle className="text-2xl">Daily Schedule</CardTitle>
-                  <p className="text-muted-foreground">{today}</p>
-                </div>
-              </div>
-              <Button onClick={handleNewTaskClick} className="gap-2">
-                <Plus className="h-4 w-4" />
-                New Task
-              </Button>
-            </div>
-          </CardHeader>
-        </Card>
+    <main className="min-h-screen bg-background">
+      <div className="max-w-6xl px-4 py-8 mx-auto space-y-6 sm:px-6 lg:px-8">
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold tracking-wide uppercase text-primary">
+              Daily Scheduler
+            </p>
 
-        {/* Progress Tracker */}
-        <ProgressTracker tasks={tasks} />
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              Your Daily Routine
+            </h1>
 
-        {/* Schedule Grid */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Schedule (5:00 AM - 12:00 AM)</h2>
-            <p className="text-sm text-muted-foreground">Click and drag to create tasks • Drag tasks to move them</p>
+            <p className="max-w-2xl mt-2 text-sm leading-6 text-muted-foreground">
+              One permanent routine, executed every day.
+              Change it only when your routine changes.
+            </p>
           </div>
 
-          <TimeGrid
-            tasks={tasks}
-            onCreateTask={handleCreateTask}
-            onEditTask={handleEditTask}
-            onDeleteTask={deleteTask}
-            onToggleComplete={toggleTaskCompletion}
-            onUpdateTask={updateTask}
-          />
-        </div>
+          <button
+            type="button"
+            onClick={() => openCreateModal()}
+            className="inline-flex items-center justify-center h-10 px-4 text-sm font-medium transition-colors rounded-md shrink-0 bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            New Task
+          </button>
+        </header>
 
-        {/* Task Modal */}
-        <TaskModal
-          isOpen={isModalOpen}
-          onClose={() => {
-            setIsModalOpen(false)
-            setEditingTask(null)
-          }}
-          onSave={handleSaveTask}
-          task={editingTask || undefined}
-          initialStartTime={modalInitialTime}
-          initialDuration={modalInitialDuration}
+        <YesterdayReport tasks={yesterdayTasks} />
+
+        <div
+          className="w-full h-px bg-border"
+          aria-hidden="true"
+        />
+
+        <TimeGrid
+          tasks={scheduleTasks}
+          onComplete={toggleTaskCompletion}
+          onDelayed={toggleTaskDelayed}
+          onMissed={toggleTaskMissed}
+          onEdit={openEditModal}
+          onDelete={handleDeleteTask}
+          onCreateAt={openCreateModal}
         />
       </div>
-    </div>
+
+      <TaskModal
+        isOpen={modalState.isOpen}
+        onClose={closeModal}
+        onSave={handleSaveTask}
+        task={modalState.task}
+        initialStartTime={modalState.initialStartTime}
+        initialDuration={modalState.initialDuration}
+      />
+    </main>
   )
 }

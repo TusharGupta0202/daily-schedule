@@ -1,10 +1,10 @@
-import type { Metadata } from 'next'
-import './globals.css'
+import type { Metadata } from "next"
+import "../styles/globals.css"
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
-  generator: 'v0.dev',
+  title: "Daily Scheduler",
+  description:
+    "A permanent daily routine scheduler for planning, executing, and tracking your commitments.",
 }
 
 export default function RootLayout({
